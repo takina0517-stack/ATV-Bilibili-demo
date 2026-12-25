@@ -100,7 +100,7 @@ class BilibiliVideoResourceLoaderDelegate: NSObject, AVAssetResourceLoaderDelega
 
     // 黑名单：不支持的编码
     // 注：经过测试，avc1.640034 (H.264 High 5.2) 在现代设备上是支持的，已移除
-    let videoCodecBlackList: [String] = []
+    let videoCodecBlackList: [String] = ["avc1.640034"]
 
     private func reset() {
         playlists.removeAll()
@@ -381,12 +381,31 @@ class BilibiliVideoResourceLoaderDelegate: NSObject, AVAssetResourceLoaderDelega
         // 先过滤黑名单编码（避免后续强制模式选择了被黑名单的流）
         videos = videos.filter { !videoCodecBlackList.contains($0.codecs) }
 
+        // Apple TV HD (A8) 适配：HEVC 最高 1080p30，H.264 最高 1080p60，
+        // 不支持 AV1 / 杜比视界 / HDR / 4K。过滤掉解不了的流。
+        videos = videos.filter { v in
+            let c = v.codecs.lowercased()
+            if c.hasPrefix("av01") || c.hasPrefix("dvh1") || c.hasPrefix("dvhe") { return false }
+            if v.id == 125 || v.id == 126 { return false }
+            let fps = Double(v.frame_rate ?? "") ?? 30
+            let w = v.width ?? 1920
+            if c.hasPrefix("hev") || c.hasPrefix("hvc") {
+                return w <= 1920 && fps <= 30
+            }
+            if c.hasPrefix("avc1") {
+                return w <= 1920 && fps <= 60
+            }
+            return false
+        }
+
         // 智能画质模式：
         // 1. 如果用户手动选择了具体的流（streamIndex 不为 nil），只使用该流
         // 2. 如果用户手动选择了画质（maxQuality 不为 nil），只保留该画质的流（强制模式）
         // 3. 如果是默认模式，使用设置限制并保留多级画质作为后备（自适应模式）
-        if let streamIndex = streamIndex, streamIndex < info.dash.video.count {
-            // 用户选择了具体的流，直接使用该流
+        if let streamIndex = streamIndex, streamIndex < info.dash.video.count,
+           videos.contains(info.dash.video[streamIndex]) {
+            // 用户选择了具体的流且 HD 可解，直接使用该流；
+            // 若选的是解不了的流，落到下面按过滤后最高档播放
             videos = [info.dash.video[streamIndex]]
         } else if let maxQuality = maxQuality {
             // 用户选择了画质，按编码优先级（默认 HEVC 优先）及码率选择最优流

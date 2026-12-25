@@ -362,7 +362,7 @@ extension MediaQualityEnum {
     var qn: Int {
         switch self {
         case .quality_1080p:
-            return 116
+            return 80
         case .quality_2160p:
             return 120
         case .quality_hdr_dolby:

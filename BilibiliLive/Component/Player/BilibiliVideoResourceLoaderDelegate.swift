@@ -431,7 +431,7 @@ class BilibiliVideoResourceLoaderDelegate: NSObject, AVAssetResourceLoaderDelega
             let fallbackVideos = videos.filter { $0.id < highestQuality && $0.id >= 80 }
 
             // 保留低画质作为紧急后备（720P 及以下）
-            let emergencyVideos = videos.filter { $0.id < 64 && $0.id >= 16 }
+            let emergencyVideos = videos.filter { $0.id < 80 && $0.id >= 16 }
 
             // 合并：最高画质 + 中等画质 + 低画质
             videos = highQualityVideos + fallbackVideos + emergencyVideos

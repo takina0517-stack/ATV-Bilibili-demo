@@ -26,9 +26,10 @@ struct PlayURLRequestOptions: Hashable {
     let enableFourK: Bool
     let supportMultiAudio: Bool
 
-    static let regular = PlayURLRequestOptions(qn: 127,
-                                               fnval: 976,
-                                               enableFourK: true,
+    // Apple TV HD：只请求 1080P 基础 DASH，不拉 HDR/杜比/4K 变体进播放列表
+    static let regular = PlayURLRequestOptions(qn: 80,
+                                               fnval: 16,
+                                               enableFourK: false,
                                                supportMultiAudio: true)
     static let featuredPreview = PlayURLRequestOptions(qn: 64,
                                                        fnval: 16,

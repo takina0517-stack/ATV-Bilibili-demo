@@ -364,9 +364,9 @@ extension MediaQualityEnum {
         case .quality_1080p:
             return 80
         case .quality_2160p:
-            return 120
+            return 80
         case .quality_hdr_dolby:
-            return 126
+            return 80
         }
     }
 
@@ -375,9 +375,9 @@ extension MediaQualityEnum {
         case .quality_1080p:
             return 16
         case .quality_2160p:
-            return 144
+            return 16
         case .quality_hdr_dolby:
-            return 976
+            return 16
         }
     }
 }

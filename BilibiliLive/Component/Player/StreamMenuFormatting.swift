@@ -332,6 +332,54 @@ enum StreamMenuFormatting {
         return formatFrameRate(numeric)
     }
 
+
+    /// Apple TV HD (A8) 可解流判断。官方上限：HEVC SDR 1080p30 Main/Main10，
+    /// H.264 1080p60 High/Main Profile Level 4.2。B 站大量流实际分辨率/帧率在
+    /// 上限内，但编码 Level 标得很高（AVC avc1.640033=High 5.1、HEVC
+    /// hvc1.1.6.L150=Level 5.0），AVPlayer 会把这类 variant 判为不支持；
+    /// 同档唯一合规的往往是 HEVC L120（Level 4.0）或低一档的 AVC 4.0。
+    /// 因此必须按 Level 严格过滤，且过滤要在 preferAvc 之前做，否则
+    /// preferAvc 会先删掉合规 HEVC，只留下解不了的 AVC 5.1。
+    static func isAppleTVHDPlayable(id: Int, codecs: String, width: Int?, height: Int?, frameRate: String?) -> Bool {
+        if id > 80 || id == 125 || id == 126 { return false }
+        let w = width ?? 1920
+        let h = height ?? 1080
+        if max(w, h) > 1920 || w * h > 1920 * 1080 { return false }
+        let fps = parseFrameRateValue(frameRate) ?? 30
+        let c = codecs.lowercased()
+        if c.hasPrefix("avc1.") {
+            // avc1.PPCCLL：PP=profile(64=High,4d=Main,42=Baseline)，LL=level_idc(十六进制)
+            let hex = String(c.dropFirst(5))
+            guard hex.count >= 6,
+                  let profile = Int(hex.prefix(2), radix: 16),
+                  let level = Int(hex.suffix(2), radix: 16)
+            else { return false }
+            if profile == 0x42 { return level <= 30 && fps <= 30 }
+            guard profile == 0x64 || profile == 0x4d else { return false }
+            return level <= 42 && fps <= 60
+        }
+        if c.hasPrefix("hev1.") || c.hasPrefix("hvc1.") {
+            // hev1.<profile>.<...>.L<level>.<...>: profile 1=Main,2=Main10；L120=4.0,L123=4.1,L150=5.0
+            let parts = c.split(separator: ".").map(String.init)
+            guard parts.count >= 4, let profile = Int(parts[1]), profile == 1 || profile == 2,
+                  let levelPart = parts.first(where: { $0.hasPrefix("l") }),
+                  let level = Int(levelPart.dropFirst())
+            else { return false }
+            return level <= 123 && fps <= 30
+        }
+        return false
+    }
+
+    static func parseFrameRateValue(_ frameRate: String?) -> Double? {
+        guard let trimmed = frameRate?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        if trimmed.contains("/") {
+            let parts = trimmed.split(separator: "/")
+            guard parts.count == 2, let n = Double(parts[0]), let d = Double(parts[1]), d != 0 else { return nil }
+            return n / d
+        }
+        return Double(trimmed)
+    }
+
     static func vodDynamicRange(id: Int, codecs: String) -> StreamDynamicRange {
         let lower = codecs.lowercased()
         if id == 126 || lower.hasPrefix("dvh1") || lower.hasPrefix("dvhe") {
@@ -434,7 +482,10 @@ enum StreamMenuFormatting {
         preferAvc: Bool = false
     ) -> Int? {
         guard !streams.isEmpty else { return nil }
-        var filtered = streams
+        var filtered = streams.filter {
+            isAppleTVHDPlayable(id: $0.id, codecs: $0.codecs, width: $0.width, height: $0.height, frameRate: $0.frameRate)
+        }
+        if filtered.isEmpty { filtered = streams }
         if preferAvc {
             let grouped = Dictionary(grouping: filtered, by: \.id)
             for (qualityId, items) in grouped {
@@ -443,7 +494,7 @@ enum StreamMenuFormatting {
                 }
             }
         }
-        let withinLimit = filtered.filter { $0.id <= qualityLimit }
+        let withinLimit = filtered.filter { $0.id <= min(qualityLimit, 80) }
         let pool = withinLimit.isEmpty ? filtered : withinLimit
         return sortVODStreams(pool, preferAvc: preferAvc).first?.streamIndex
     }

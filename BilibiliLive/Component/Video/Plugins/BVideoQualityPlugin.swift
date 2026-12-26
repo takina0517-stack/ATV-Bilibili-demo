@@ -71,7 +71,10 @@ class BVideoQualityPlugin: NSObject, CommonPlayerPlugin {
             )
         }
 
-        availableQualities = StreamMenuFormatting.sortVODStreams(candidates, preferAvc: preferAvc).map { candidate in
+        let playableCandidates = candidates.filter {
+            StreamMenuFormatting.isAppleTVHDPlayable(id: $0.id, codecs: $0.codecs, width: $0.width, height: $0.height, frameRate: $0.frameRate)
+        }
+        availableQualities = StreamMenuFormatting.sortVODStreams(playableCandidates.isEmpty ? candidates : playableCandidates, preferAvc: preferAvc).map { candidate in
             let groupTitle = candidate.fallbackDescription ?? "画质 \(candidate.id)"
             return QualityOption(
                 id: candidate.id,

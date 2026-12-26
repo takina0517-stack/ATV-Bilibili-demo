@@ -369,6 +369,13 @@ class BilibiliVideoResourceLoaderDelegate: NSObject, AVAssetResourceLoaderDelega
         self.transportMode = transportMode
         hasSubtitle = subtitles.count > 0
         var videos = info.dash.video
+        // Apple TV HD 适配（第二版）：先按编码 Level 严格过滤合规流，
+        // 再做 preferAvc。顺序不能反：B 站 AVC 多为 High 5.1、HEVC 1080 档
+        // 多为 Level 5.0，都超 A8 上限；先 preferAvc 会删掉合规 HEVC L120，
+        // 只剩解不了的 AVC，第一版补丁因此仍然大面积播不了。
+        videos = videos.filter {
+            StreamMenuFormatting.isAppleTVHDPlayable(id: $0.id, codecs: $0.codecs, width: $0.width, height: $0.height, frameRate: $0.frame_rate)
+        }
         if Settings.preferAvc {
             let videosMap = Dictionary(grouping: videos, by: { $0.id })
             for (key, values) in videosMap {
@@ -377,26 +384,7 @@ class BilibiliVideoResourceLoaderDelegate: NSObject, AVAssetResourceLoaderDelega
                 }
             }
         }
-
-        // 先过滤黑名单编码（避免后续强制模式选择了被黑名单的流）
         videos = videos.filter { !videoCodecBlackList.contains($0.codecs) }
-
-        // Apple TV HD (A8) 适配：HEVC 最高 1080p30，H.264 最高 1080p60，
-        // 不支持 AV1 / 杜比视界 / HDR / 4K。过滤掉解不了的流。
-        videos = videos.filter { v in
-            let c = v.codecs.lowercased()
-            if c.hasPrefix("av01") || c.hasPrefix("dvh1") || c.hasPrefix("dvhe") { return false }
-            if v.id == 125 || v.id == 126 { return false }
-            let fps = Double(v.frame_rate ?? "") ?? 30
-            let w = v.width ?? 1920
-            if c.hasPrefix("hev") || c.hasPrefix("hvc") {
-                return w <= 1920 && fps <= 30
-            }
-            if c.hasPrefix("avc1") {
-                return w <= 1920 && fps <= 60
-            }
-            return false
-        }
 
         // 智能画质模式：
         // 1. 如果用户手动选择了具体的流（streamIndex 不为 nil），只使用该流
@@ -420,13 +408,16 @@ class BilibiliVideoResourceLoaderDelegate: NSObject, AVAssetResourceLoaderDelega
             }
             if let preferredStream = matchingStreams.first {
                 videos = [preferredStream]
+            } else if let fallback = videos.filter({ $0.id < maxQuality }).sorted(by: { $0.id > $1.id }).first {
+                // 手动档无合规流（如 1080 档 AVC 5.1/HEVC 5.0）时降到最高合规档，不给空播放列表
+                videos = [fallback]
             } else {
                 videos = matchingStreams
             }
         } else {
             // 默认模式：自适应模式
             // 使用设置中的画质限制
-            let qualityLimit = Settings.mediaQuality.qn
+            let qualityLimit = min(Settings.mediaQuality.qn, 80)
             videos = videos.filter { $0.id <= qualityLimit }
 
             // 保留最高画质 + 中等画质（1080P）+ 低画质（720P 及以下）作为后备
@@ -440,7 +431,7 @@ class BilibiliVideoResourceLoaderDelegate: NSObject, AVAssetResourceLoaderDelega
             let fallbackVideos = videos.filter { $0.id < highestQuality && $0.id >= 80 }
 
             // 保留低画质作为紧急后备（720P 及以下）
-            let emergencyVideos = videos.filter { $0.id < 80 && $0.id >= 64 }
+            let emergencyVideos = videos.filter { $0.id < 64 && $0.id >= 16 }
 
             // 合并：最高画质 + 中等画质 + 低画质
             videos = highQualityVideos + fallbackVideos + emergencyVideos

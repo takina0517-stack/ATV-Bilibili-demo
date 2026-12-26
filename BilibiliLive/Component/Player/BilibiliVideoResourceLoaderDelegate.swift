@@ -100,7 +100,7 @@ class BilibiliVideoResourceLoaderDelegate: NSObject, AVAssetResourceLoaderDelega
 
     // 黑名单：不支持的编码
     // 注：经过测试，avc1.640034 (H.264 High 5.2) 在现代设备上是支持的，已移除
-    let videoCodecBlackList: [String] = ["avc1.640034"]
+    let videoCodecBlackList: [String] = [] // 第三版：Level 改写后不再黑名单
 
     private func reset() {
         playlists.removeAll()
@@ -167,6 +167,11 @@ class BilibiliVideoResourceLoaderDelegate: NSObject, AVAssetResourceLoaderDelega
 
         if let value = Double(framerate), value >= 60 {
             framerate = "60"
+        }
+
+        // 第三版 HD：CODECS Level 改写为合规声明，码流本身不变
+        if !isHDR {
+            codecs = StreamMenuFormatting.hdAdvertisedCodecs(codecs)
         }
 
         if supplementCodesc.count > 0 {

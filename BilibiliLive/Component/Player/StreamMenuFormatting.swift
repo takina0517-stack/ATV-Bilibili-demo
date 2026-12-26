@@ -354,9 +354,13 @@ enum StreamMenuFormatting {
                   let profile = Int(hex.prefix(2), radix: 16),
                   let level = Int(hex.suffix(2), radix: 16)
             else { return false }
-            if profile == 0x42 { return level <= 30 && fps <= 30 }
+            // 第三版：不再按 Level 过滤。实际分辨率/帧率在 HD 上限内时，
+            // Level 只是 SPS 里的上限声明，A8 解码器多半能解；选流阶段
+            // 由 hdAdvertisedCodecs 把 CODECS 改写为合规 Level 骗过 AVPlayer。
+            _ = level
+            if profile == 0x42 { return fps <= 30 }
             guard profile == 0x64 || profile == 0x4d else { return false }
-            return level <= 42 && fps <= 60
+            return fps <= 60
         }
         if c.hasPrefix("hev1.") || c.hasPrefix("hvc1.") {
             // hev1.<profile>.<...>.L<level>.<...>: profile 1=Main,2=Main10；L120=4.0,L123=4.1,L150=5.0
@@ -365,9 +369,34 @@ enum StreamMenuFormatting {
                   let levelPart = parts.first(where: { $0.hasPrefix("l") }),
                   let level = Int(levelPart.dropFirst())
             else { return false }
-            return level <= 123 && fps <= 30
+            _ = level
+            return fps <= 30
         }
         return false
+    }
+
+    /// 第三版：把主播放列表里宣告的 CODECS Level 改写到 Apple TV HD
+    /// 合规范围（AVC ≤4.2、HEVC ≤4.1），实际码流不变。AVPlayer 选流
+    /// 只看 CODECS 声明，解码器读 SPS 真实 Level——赌 A8 对
+    /// 1080p30/60 实际参数能解、只卡声明。失败时低档后备 variant
+    /// 仍在播放列表里，可回滚第二版包。
+    static func hdAdvertisedCodecs(_ codecs: String) -> String {
+        let c = codecs.lowercased()
+        if c.hasPrefix("avc1.") {
+            let hex = String(c.dropFirst(5))
+            guard hex.count >= 6, let level = Int(hex.suffix(2), radix: 16), level > 42 else { return codecs }
+            return "avc1." + String(hex.prefix(4)) + "2a"
+        }
+        if c.hasPrefix("hev1.") || c.hasPrefix("hvc1.") {
+            var parts = codecs.split(separator: ".").map(String.init)
+            for i in parts.indices where parts[i].lowercased().hasPrefix("l") {
+                if let level = Int(parts[i].dropFirst()), level > 123 {
+                    parts[i] = "L123"
+                }
+            }
+            return parts.joined(separator: ".")
+        }
+        return codecs
     }
 
     static func parseFrameRateValue(_ frameRate: String?) -> Double? {
